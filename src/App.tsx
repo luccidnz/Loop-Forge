@@ -27,8 +27,6 @@ import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 
 // FIX: Import asset URLs directly using Vite's `?url` syntax.
 // This allows Vite to manage the asset paths, ensuring they are always correct.
-import opencvJsUrl from '/opencv.js?url';
-import opencvWasmUrl from '/opencv.wasm?url';
 
 function App() {
   const { 
@@ -43,16 +41,16 @@ function App() {
 
   useEffect(() => {
     logger.info('App mounted. Initializing workers.');
-    analysisWorkerRef.current = new Worker(new URL('./workers/analysis.worker.ts', import.meta.url), { type: 'module' });
-    renderWorkerRef.current = new Worker(new URL('./workers/render.worker.ts', import.meta.url), { type: 'module' });
+    analysisWorkerRef.current = new Worker(new URL('./workers/analysis.worker.ts', import.meta.url), { type: 'classic' });
+    renderWorkerRef.current = new Worker(new URL('./workers/render.worker.ts', import.meta.url), { type: 'classic' });
 
     // FIX: Send an initialization message to the worker with the correct asset URLs.
     // This decouples the worker from hardcoded paths and makes asset loading robust.
+    const opencvJsUrl = '/opencv/opencv.js';
     analysisWorkerRef.current.postMessage({
         type: 'INIT',
         payload: {
             opencvJsUrl,
-            opencvWasmUrl
         }
     });
 

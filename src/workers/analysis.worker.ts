@@ -2,66 +2,60 @@ import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile } from '@ffmpeg/util';
 import type { AnalysisResult, AnalysisRequest, LoopCandidate, WorkerMessage, AnalysisWorkerMessage } from '../types';
 
-declare const cv: any; // OpenCV.js is loaded via importScripts
-
 let ffmpeg: FFmpeg | null = null;
 let cvLoaded = false;
 
-// Local paths for external libraries
-const FFMPEG_BASE_URL = '/ffmpeg';
-const FFMPEG_CORE_URL = `${FFMPEG_BASE_URL}/ffmpeg-core.js`;
-const FFMPEG_WASM_URL = `${FFMPEG_BASE_URL}/ffmpeg-core.wasm`;
-
-// FIX: These will be populated by the 'INIT' message from the main thread.
-let OPENCV_JS_URL: string | null = null;
-let OPENCV_WASM_URL: string | null = null;
+let cvReady: Promise<void> | null = null;
 
 function log(message: string, id?: string) {
     self.postMessage({ type: 'LOG', payload: { message, id } });
 }
 
-async function loadCv() {
-    if (cvLoaded) return;
-    if (!OPENCV_JS_URL || !OPENCV_WASM_URL) {
-        throw new Error('OpenCV URLs have not been initialized in the worker.');
-    }
-    log('Loading OpenCV using dynamically provided URLs...');
+function initOpenCV(opencvJsUrl: string) {
+  if (cvReady) return cvReady; // idempotent
 
-    return new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => {
-            reject(new Error('Timed out waiting for OpenCV.js to initialize.'));
-        }, 20000);
-
-        (self as any).Module = {
-            locateFile: (path: string) => {
-                if (path.endsWith('.wasm')) {
-                    // Use the URL passed from the main thread
-                    return OPENCV_WASM_URL!;
-                }
-                return path;
-            },
-            onRuntimeInitialized: () => {
-                clearTimeout(timeout);
-                cvLoaded = true;
-                log('OpenCV.js runtime initialized successfully.');
-                resolve();
-            },
-            onAbort: (reason: any) => {
-                clearTimeout(timeout);
-                reject(new Error(`OpenCV.js initialization failed: ${reason}`));
-            }
-        };
-
-        try {
-            // Use the URL passed from the main thread
-            importScripts(OPENCV_JS_URL!);
-        } catch (error) {
-             clearTimeout(timeout);
-             console.error(`Error importing OpenCV.js script from URL: ${OPENCV_JS_URL}`, error);
-             reject(new Error(`Failed to import opencv.js script from ${OPENCV_JS_URL}. The file could not be loaded.`));
+  cvReady = new Promise<void>((resolve, reject) => {
+    try {
+      // @ts-ignore
+      self.Module = {
+        locateFile: (path: string) => {
+          if (path.endsWith('.wasm')) {
+            return opencvJsUrl.replace(/opencv\.js$/, 'opencv_js.wasm');
+          }
+          return path;
         }
-    });
+      };
+      importScripts(opencvJsUrl);
+      const maybeCv: any = (self as any).cv;
+      if (maybeCv?.ready?.then) {
+        maybeCv.ready.then(() => resolve()).catch(reject);
+      } else {
+        if (!maybeCv) {
+          setTimeout(() => {
+            const cv2: any = (self as any).cv;
+            if (cv2?.onRuntimeInitialized) {
+              cv2.onRuntimeInitialized = () => resolve();
+            } else {
+              setTimeout(() => resolve(), 0);
+            }
+          }, 0);
+        } else if (maybeCv.onRuntimeInitialized) {
+          maybeCv.onRuntimeInitialized = () => resolve();
+        } else {
+          resolve();
+        }
+      }
+    } catch (err) {
+      reject(err);
+    }
+  });
+
+  return cvReady;
 }
+
+const FFMPEG_BASE_URL = '/ffmpeg';
+const FFMPEG_CORE_URL = `${FFMPEG_BASE_URL}/ffmpeg-core.js`;
+const FFMPEG_WASM_URL = `${FFMPEG_BASE_URL}/ffmpeg-core.wasm`;
 
 async function getFfmpeg(): Promise<FFmpeg> {
     if (ffmpeg) return ffmpeg;
@@ -88,7 +82,6 @@ type WorkerInitMessage = {
     type: 'INIT',
     payload: {
         opencvJsUrl: string;
-        opencvWasmUrl: string;
     }
 };
 type AnalysisWorkerRequest = {
@@ -99,23 +92,24 @@ type AnalysisWorkerRequest = {
 self.onmessage = async (event: MessageEvent<WorkerInitMessage | AnalysisWorkerRequest>) => {
     const { type, payload } = event.data;
 
-    // FIX: Handle the initialization message to store the asset URLs.
     if (type === 'INIT') {
-        OPENCV_JS_URL = payload.opencvJsUrl;
-        OPENCV_WASM_URL = payload.opencvWasmUrl;
-        log(`Worker initialized. OpenCV JS URL: ${OPENCV_JS_URL}, WASM URL: ${OPENCV_WASM_URL}`);
+        await initOpenCV(payload.opencvJsUrl);
+        self.postMessage({ type: 'READY', payload: { opencv: true } });
         return;
     }
 
     if (type !== 'ANALYZE') return;
 
-    const { file, duration, options, id } = payload as AnalysisRequest;
+    const { file, duration, options, id } = payload;
     log(`Received job with id: ${id}`, id);
     try {
         
         postMessage({ type: 'PROGRESS', payload: { progress: 0, message: 'Loading analysis tools...', id } });
         log('Loading FFmpeg and OpenCV...', id);
-        await Promise.all([getFfmpeg(), loadCv()]);
+        if (!cvReady) {
+            throw new Error("OpenCV has not been initialized. 'INIT' message must be sent first.");
+        }
+        await Promise.all([getFfmpeg(), cvReady]);
         log('Analysis tools loaded.', id);
 
         postMessage({ type: 'PROGRESS', payload: { progress: 5, message: 'Preparing video file...', id } });

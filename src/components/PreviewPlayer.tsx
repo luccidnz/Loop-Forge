@@ -8,7 +8,7 @@ import { logger } from '../lib/logger';
 
 const PreviewPlayer: React.FC = () => {
   const { 
-    videoUrl, renderedVideoUrl, selectedCandidate,
+    videoUrl, renderedVideoUrl, selectedCandidate, setVideoDuration,
     startTitleSuggestion, setTitleSuggestionSuccess, setTitleSuggestionError,
     isSuggestingTitles, suggestedTitles
   } = useLoopStore();
@@ -149,6 +149,10 @@ const PreviewPlayer: React.FC = () => {
           className="w-full h-full object-contain"
           playsInline
           crossOrigin="anonymous"
+          onLoadedMetadata={(e) => {
+            logger.info('Video metadata loaded from PreviewPlayer.', { duration: e.currentTarget.duration });
+            setVideoDuration(e.currentTarget.duration * 1000);
+          }}
           onPlay={() => setIsPaused(false)}
           onPause={() => setIsPaused(true)}
         />

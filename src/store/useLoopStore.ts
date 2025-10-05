@@ -28,6 +28,7 @@ type AppState = {
 
   // Actions
   setVideoFile: (file: File) => void;
+  setVideoDuration: (duration: number) => void;
   startAnalysis: () => void;
   setAnalysisSuccess: (result: AnalysisResult) => void;
   setError: (message: string) => void;
@@ -73,25 +74,15 @@ export const useLoopStore = create<AppState>((set, get) => ({
     logger.info('New video file selected.', { name: file.name, size: file.size, type: file.type });
     get().reset();
     const url = URL.createObjectURL(file);
-    const videoEl = document.createElement('video');
-    videoEl.src = url;
-    videoEl.onloadedmetadata = () => {
-        const duration = videoEl.duration * 1000;
-        logger.info('Video metadata loaded.', { url, duration });
-        set({
-          videoFile: file,
-          videoUrl: url,
-          videoDuration: duration,
-          status: 'idle',
-        });
-        videoEl.remove();
-    };
-    videoEl.onerror = () => {
-        logger.error('Failed to load video metadata.');
-        set({ status: 'error', message: 'Could not load video metadata.' });
-        URL.revokeObjectURL(url);
-        videoEl.remove();
-    }
+    set({
+      videoFile: file,
+      videoUrl: url,
+    });
+  },
+
+  setVideoDuration: (duration) => {
+    logger.info('Video duration set.', { duration });
+    set({ videoDuration: duration });
   },
 
   startAnalysis: () => {

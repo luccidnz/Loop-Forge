@@ -1,21 +1,17 @@
-// The necessary FFmpeg files are now automatically handled.
-// FFmpeg is copied to /public/ffmpeg by the vite build process.
-
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { fetchFile } from '@ffmpeg/util';
 import type { RenderRequest, RenderWorkerMessage, WorkerMessage } from '../types';
 
 let ffmpeg: FFmpeg | null = null;
 
-// Local paths for external libraries
-const FFMPEG_BASE_URL = '/ffmpeg';
-const FFMPEG_CORE_URL = `${FFMPEG_BASE_URL}/ffmpeg-core.js`;
-const FFMPEG_WASM_URL = `${FFMPEG_BASE_URL}/ffmpeg-core.wasm`;
-
 
 function log(message: string) {
     self.postMessage({ type: 'LOG', payload: { message } });
 }
+
+const FFMPEG_BASE_URL = '/ffmpeg';
+const FFMPEG_CORE_URL = `${FFMPEG_BASE_URL}/ffmpeg-core.js`;
+const FFMPEG_WASM_URL = `${FFMPEG_BASE_URL}/ffmpeg-core.wasm`;
 
 async function getFfmpeg(): Promise<FFmpeg> {
     if (ffmpeg) return ffmpeg;
